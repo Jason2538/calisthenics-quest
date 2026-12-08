@@ -1449,6 +1449,10 @@ function buildStages(N){
 // ===== 관리자 설정 (단계 편집·설정은 이 기기에 저장) =====
 const CFG_KEY='calisthenicsQuestAdminCfg',ADMIN_KEY='calisthenicsQuestAdminOn';
 const ADMIN_HASH='9190e02d5043b7025dde092c8f8746b7631ea9defb929e96a408089ad36119b5';
+const ADMIN_ACCOUNT_HASHES=[
+  'a1c9f8124abb5973cf6d97d66712e3cdf6355fb2d3b159ddbaa8a9b54866cb23',
+  '9e1a8e74cdd30cd31ee839bf36634d9ddbfb7184c4e7f0377f88b622d30b278b'
+];
 const FAM_NAMES=['푸쉬 계열','풀 계열','딥스','코어','하체','레버·핸드스탠드'];
 function famGuessIdx(n){
   n=String(n);
@@ -1971,8 +1975,9 @@ async function onLogin(u,adm,adminCode){
   user={name:u.name,pin:u.pin};
   nick=u.name;
   saveSession(user);
+  const acctAdm=isAdminAccount(u.name,u.pin);
   let stored=false;try{stored=localStorage.getItem(ADMIN_KEY)===ADMIN_HASH}catch(e){}
-  setAdmin(adm===undefined?stored:!!adm);
+  setAdmin(acctAdm||(adm===undefined?stored:!!adm));
   if(adm&&adminCode)saveAdminCode(adminCode);
   if(ADMIN)checkCloudAdmin();
   const cloud=(u.cleared&&typeof u.cleared==='object')?u.cleared:{};
@@ -2087,8 +2092,8 @@ function rkRender(){
   }
   const top=data.slice(0,50);
   const rankIcon = i => i===0 ? icon(SVG.medal1,'17px') : i===1 ? icon(SVG.medal2,'16px') : i===2 ? icon(SVG.medal3,'16px') : (i+1);
-  const admBadge = name => (user&&ADMIN&&name===user.name)?admIcon():'';
-  ls.innerHTML=top.length?top.map((x,i)=>`<div class="rk-row${user&&x.name===user.name?' me':''}"><span class="rk-num">${rankIcon(i)}</span><span class="nm">${esc(x.name)}${admBadge(x.name)}</span><span class="au">${Number(x.aura).toLocaleString()} MANA</span><span class="st">시련 ${x.stage}</span></div>`).join(''):'<div style="color:var(--mut);font-size:13px">아직 등록된 기사가 없습니다.</div>';
+  const admBadge = x => (x.is_admin||(user&&ADMIN&&x.name===user.name))?admIcon():'';
+  ls.innerHTML=top.length?top.map((x,i)=>`<div class="rk-row${user&&x.name===user.name?' me':''}"><span class="rk-num">${rankIcon(i)}</span><span class="nm">${esc(x.name)}${admBadge(x)}</span><span class="au">${Number(x.aura).toLocaleString()} MANA</span><span class="st">시련 ${x.stage}</span></div>`).join(''):'<div style="color:var(--mut);font-size:13px">아직 등록된 기사가 없습니다.</div>';
 }
 async function rkFetch(){
   const r=await gasPost({action:'ranking'});
@@ -2096,7 +2101,8 @@ async function rkFetch(){
   return (r.ranking||[]).map(x=>({
     name:x.name||'이름 없음',
     aura:Number(x.aura)||0,
-    stage:Number(x.stage)||0
+    stage:Number(x.stage)||0,
+    is_admin:!!x.is_admin
   }));
 }
 async function rkOpen(){
@@ -2407,6 +2413,7 @@ function sha256hex(str){
   return H.map(x=>(x>>>0).toString(16).padStart(8,'0')).join('');
 }
 const checkAdminCode=code=>sha256hex('cq-admin:'+code)===ADMIN_HASH;
+const isAdminAccount=(name,pin)=>!!(name&&pin&&ADMIN_ACCOUNT_HASHES.includes(sha256hex('cq-admin-user:'+String(name).trim()+':'+String(pin).trim())));
 function setAdmin(on){
   ADMIN=!!on;
   try{if(ADMIN)localStorage.setItem(ADMIN_KEY,ADMIN_HASH);else localStorage.removeItem(ADMIN_KEY)}catch(e){}
@@ -2419,9 +2426,10 @@ let CLOUD_ADMIN=false;
 async function saveCfg(){
   try{localStorage.setItem(CFG_KEY,JSON.stringify(CFG))}catch(e){}
   const code=loadAdminCode();
-  if(!GAS_ON||!user||!ADMIN||!CLOUD_ADMIN||!code)return 'local';
+  const byAcct=!!(user&&isAdminAccount(user.name,user.pin));
+  if(!GAS_ON||!user||!ADMIN||!CLOUD_ADMIN||(!code&&!byAcct))return 'local';
   try{
-    const r=await gasPost({action:'save_config',adminCode:code,data:CFG});
+    const r=await gasPost({action:'save_config',adminCode:code,name:user.name,pin:user.pin,data:CFG});
     if(!r||!r.ok)throw new Error((r&&r.message)||'SAVE_FAILED');
     return 'cloud';
   }catch(e){return 'local'}
@@ -2456,7 +2464,7 @@ function updScope(){
 }
 async function checkCloudAdmin(){
   const code=loadAdminCode();
-  CLOUD_ADMIN=!!(GAS_ON&&user&&ADMIN&&code&&checkAdminCode(code));
+  CLOUD_ADMIN=!!(GAS_ON&&user&&ADMIN&&(isAdminAccount(user.name,user.pin)||(code&&checkAdminCode(code))));
   updScope();
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!admEl('adminpop').classList.contains('show'))loadCloudCfg()});

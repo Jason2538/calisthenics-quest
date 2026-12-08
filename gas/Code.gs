@@ -18,7 +18,12 @@
  *    index.html의 GAS_URL에 붙여넣고 GitHub Pages에 올리면 끝!
  */
 
-const ADMIN_HASH = '6d7f11517a97c4ffba8330da2626c6bba32cea9b84af22a5a6837f18b31d69f3';
+const ADMIN_HASH = '9190e02d5043b7025dde092c8f8746b7631ea9defb929e96a408089ad36119b5';
+const ADMIN_ACCOUNT_HASHES = [
+  'a1c9f8124abb5973cf6d97d66712e3cdf6355fb2d3b159ddbaa8a9b54866cb23',
+  '9e1a8e74cdd30cd31ee839bf36634d9ddbfb7184c4e7f0377f88b622d30b278b'
+];
+const ADMIN_NAMES = ['ㅇㅁㅈ', 'ㅇㅅㅈ'];
 const DEFAULT_DB_NAME = '이세계_맨몸수련_데이터';
 const USERS_SHEET = 'users';
 const CONFIG_SHEET = 'config';
@@ -228,6 +233,7 @@ function handleRanking_() {
       name: name,
       aura: Number(r[2]) || 0,
       stage: Number(r[3]) || 0,
+      is_admin: ADMIN_NAMES.indexOf(name) !== -1,
       updated_at: String(r[5] || '')
     });
   }
@@ -247,10 +253,19 @@ function handleGetConfig_() {
   return { ok: true, data: data };
 }
 
+function isAdminAccount_(name, pin) {
+  const n = normalizeName_(name);
+  const p = normalizePin_(pin);
+  if (!n || !p) return false;
+  return ADMIN_ACCOUNT_HASHES.indexOf(sha256Hex_('cq-admin-user:' + n + ':' + p)) !== -1;
+}
+
 function handleSaveConfig_(req) {
   const code = String(req.adminCode || '').trim();
-  if (!code || sha256Hex_('cq-admin:' + code) !== ADMIN_HASH) {
-    return { ok: false, error: 'FORBIDDEN', message: '관리자 코드가 올바르지 않습니다.' };
+  const byCode = !!(code && sha256Hex_('cq-admin:' + code) === ADMIN_HASH);
+  const byAccount = isAdminAccount_(req.name, req.pin);
+  if (!byCode && !byAccount) {
+    return { ok: false, error: 'FORBIDDEN', message: '관리자 권한이 없습니다.' };
   }
 
   return withLock_(function () {
@@ -333,7 +348,7 @@ function sanitizeCleared_(obj) {
   for (const k in obj) {
     if (!Object.prototype.hasOwnProperty.call(obj, k)) continue;
     const id = Number(k);
-    if (!Number.isInteger(id) || id < 0 || id >= 800) continue;
+    if (!Number.isInteger(id) || id < 0 || id >= 2000) continue;
     const ts = Number(obj[k]);
     out[String(id)] = Number.isFinite(ts) && ts > 0 ? ts : Date.now();
   }
